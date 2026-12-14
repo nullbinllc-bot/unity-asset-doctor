@@ -17,3 +17,6 @@ unity-asset-doctor = "unity_asset_doctor.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["unity_asset_doctor*"]
+
+[tool.setuptools.package-data]
+unity_asset_doctor = ["web/*.html", "web/*.css", "web/*.js"]
