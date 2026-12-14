@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unity-asset-doctor"
+version = "0.1.0"
+description = "Read-only Unity asset metadata and reference auditing without the Unity Editor"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "nullbinllc-bot"}]
+dependencies = []
+
+[project.scripts]
+unity-asset-doctor = "unity_asset_doctor.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["unity_asset_doctor*"]
