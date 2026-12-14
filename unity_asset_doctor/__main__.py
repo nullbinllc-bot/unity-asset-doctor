@@ -14,9 +14,10 @@ def main(argv=None):
     parser.add_argument("--format", choices=["text", "json"], default="text")
     parser.add_argument("--reference-root", type=Path, action="append", default=[], help="Additional package asset directory (repeatable)")
     parser.add_argument("--fail-on", choices=["error", "warning", "never"], default="error")
+    parser.add_argument("--max-texture-size", type=int, default=2048, help="Warn above this PNG source dimension (default: 2048)")
     args = parser.parse_args(argv)
     try:
-        report = scan(args.project, extra_roots=args.reference_root)
+        report = scan(args.project, extra_roots=args.reference_root, max_texture_size=args.max_texture_size)
     except (OSError, ValueError) as error:
         print(f"Scan failed: {error}", file=sys.stderr)
         return 2

@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 import os
 import re
+import struct
 
 
 GUID = re.compile(r"^guid:\s*([0-9a-fA-F]{32})\s*$", re.MULTILINE)
@@ -31,7 +32,9 @@ class Report:
                 "findings": [asdict(item) for item in self.findings]}
 
 
-def scan(project: Path, *, extra_roots=()) -> Report:
+def scan(project: Path, *, extra_roots=(), max_texture_size=2048) -> Report:
+    if max_texture_size < 1:
+        raise ValueError("Texture size threshold must be positive")
     project = project.resolve()
     if not (project / "Assets").is_dir() or (project / "Assets").is_symlink():
         raise ValueError("Expected a project containing a real Assets directory")
@@ -106,6 +109,16 @@ def scan(project: Path, *, extra_roots=()) -> Report:
             continue
         with path.open("rb") as stream:
             header = stream.read(64)
+        if path.suffix.lower() == ".png":
+            if (len(header) < 33 or header[:8] != b"\x89PNG\r\n\x1a\n"
+                    or header[8:16] != b"\x00\x00\x00\rIHDR"):
+                add(path, "invalid-png-header", "PNG dimensions could not be read", "warning")
+            else:
+                width, height = struct.unpack(">II", header[16:24])
+                if width == 0 or height == 0:
+                    add(path, "invalid-png-header", "PNG has a zero dimension", "warning")
+                elif max(width, height) > max_texture_size:
+                    add(path, "large-texture", f"Source PNG is {width}x{height}; threshold is {max_texture_size}px (import settings may reduce runtime size)", "warning")
         if not header.startswith(b"%YAML"):
             continue
         if path.stat().st_size > TEXT_LIMIT:
