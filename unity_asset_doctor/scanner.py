@@ -1,0 +1,119 @@
+"""Inspect asset metadata without launching Unity or changing project files."""
+
+from dataclasses import asdict, dataclass
+from pathlib import Path
+import os
+import re
+
+
+GUID = re.compile(r"^guid:\s*([0-9a-fA-F]{32})\s*$", re.MULTILINE)
+REFERENCE = re.compile(r"\bguid:\s*([0-9a-fA-F]{32})\b")
+BUILTINS = {"0" * 32, "0000000000000000d000000000000000", "0000000000000000e000000000000000", "0000000000000000f000000000000000"}
+TEXT_LIMIT = 32 * 1024 * 1024
+
+
+@dataclass(frozen=True, order=True)
+class Finding:
+    path: str
+    line: int
+    rule: str
+    severity: str
+    message: str
+
+
+@dataclass
+class Report:
+    files: int
+    findings: list[Finding]
+
+    def to_dict(self):
+        return {"schema_version": 1, "files": self.files,
+                "findings": [asdict(item) for item in self.findings]}
+
+
+def scan(project: Path, *, extra_roots=()) -> Report:
+    project = project.resolve()
+    if not (project / "Assets").is_dir() or (project / "Assets").is_symlink():
+        raise ValueError("Expected a project containing a real Assets directory")
+    findings = []
+    files = []
+    entries = set()
+    roots = [project / "Assets"]
+    if (project / "Packages").is_dir():
+        roots.append(project / "Packages")
+    roots.extend(Path(root).resolve() for root in extra_roots)
+
+    def label(path):
+        try:
+            return path.relative_to(project).as_posix()
+        except ValueError:
+            return path.as_posix()
+
+    def add(path, rule, message, severity="error", line=1):
+        findings.append(Finding(label(path), line, rule, severity, message))
+
+    for root in roots:
+        if not root.is_dir() or root.is_symlink():
+            raise ValueError(f"Not a real asset directory: {root}")
+        def walk_error(error):
+            raise OSError(f"Unable to enumerate asset directory: {error.filename}")
+        for directory, dirs, names in os.walk(root, onerror=walk_error):
+            base = Path(directory)
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (base / d).is_symlink())
+            entries.update(base / d for d in dirs)
+            for name in sorted(names):
+                path = base / name
+                if name.startswith(".") or path.is_symlink():
+                    continue
+                entries.add(path)
+                files.append(path)
+
+    files = sorted(set(files))
+    owners = {}
+    for path in files:
+        if path.suffix != ".meta":
+            continue
+        if not Path(str(path)[:-5]).exists():
+            add(path, "orphan-meta", "Metadata has no matching file or directory")
+        if path.stat().st_size > TEXT_LIMIT:
+            add(path, "invalid-meta", "Metadata exceeds the 32 MiB parsing limit")
+            continue
+        content = path.read_text(encoding="utf-8-sig", errors="replace")
+        matches = GUID.findall(content)
+        if len(matches) != 1:
+            add(path, "invalid-meta", "Expected exactly one top-level 32-digit GUID")
+            continue
+        guid = matches[0].lower()
+        if guid in BUILTINS:
+            add(path, "invalid-meta", "Metadata uses a reserved Unity GUID")
+            continue
+        owners.setdefault(guid, []).append(path)
+
+    for guid, paths in sorted(owners.items()):
+        if len(paths) > 1:
+            for path in paths:
+                add(path, "duplicate-guid", f"GUID {guid} is shared by: " + ", ".join(label(p) for p in paths))
+
+    for path in sorted(entries):
+        # Package manifests and lockfiles do not have Unity metadata.
+        if path.suffix == ".meta" or path.name in {"manifest.json", "packages-lock.json", "package.json"}:
+            continue
+        if Path(str(path) + ".meta") not in entries:
+            add(path, "missing-meta", "Asset or folder has no .meta file")
+
+    for path in files:
+        if path.suffix == ".meta":
+            continue
+        with path.open("rb") as stream:
+            header = stream.read(64)
+        if not header.startswith(b"%YAML"):
+            continue
+        if path.stat().st_size > TEXT_LIMIT:
+            add(path, "unscanned-yaml", "YAML exceeds the 32 MiB parsing limit", "warning")
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
+            for guid in REFERENCE.findall(line):
+                guid = guid.lower()
+                if guid not in owners and guid not in BUILTINS:
+                    add(path, "unresolved-guid", f"GUID {guid} has no metadata in the scanned roots; it may belong to an unscanned package", "warning", number)
+    return Report(len(files), sorted(set(findings)))
