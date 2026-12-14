@@ -7,6 +7,8 @@ import os
 import re
 import struct
 
+from .formats import JPEG_HEADER_LIMIT, is_lfs_pointer, jpeg_dimensions
+
 
 GUID = re.compile(r"^guid:\s*([0-9a-fA-F]{32})\s*$", re.MULTILINE)
 REFERENCE = re.compile(r"\bguid:\s*([0-9a-fA-F]{32})\b")
@@ -90,6 +92,8 @@ def scan(project: Path, *, extra_roots=(), max_texture_size=2048, excludes=()) -
             add(path, "invalid-meta", "Metadata exceeds the 32 MiB parsing limit")
             continue
         content = path.read_text(encoding="utf-8-sig", errors="replace")
+        if is_lfs_pointer(content.encode("utf-8")):
+            continue
         matches = GUID.findall(content)
         if len(matches) != 1:
             add(path, "invalid-meta", "Expected exactly one top-level 32-digit GUID")
@@ -116,7 +120,18 @@ def scan(project: Path, *, extra_roots=(), max_texture_size=2048, excludes=()) -
 
     for path in files:
         with path.open("rb") as stream:
-            header = stream.read(64)
+            header = stream.read(1025)
+        if is_lfs_pointer(header):
+            add(path, "lfs-pointer", "Git LFS object has not been downloaded; materialize the asset before importing or building")
+            continue
+        if path.suffix.lower() in {".jpg", ".jpeg"}:
+            with path.open("rb") as stream:
+                dimensions = jpeg_dimensions(stream.read(JPEG_HEADER_LIMIT))
+            if dimensions is None:
+                add(path, "unreadable-jpeg-header", "JPEG dimensions unavailable within the 1 MiB header limit", "warning")
+            elif max(dimensions) > max_texture_size:
+                width, height = dimensions
+                add(path, "large-texture", f"Source JPEG is {width}x{height}; threshold is {max_texture_size}px (import settings may reduce runtime size)", "warning")
         if path.suffix.lower() == ".png":
             if (len(header) < 33 or header[:8] != b"\x89PNG\r\n\x1a\n"
                     or header[8:16] != b"\x00\x00\x00\rIHDR"):
