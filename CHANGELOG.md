@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0
+
 - Add Linux and Windows launchers, platform setup instructions and launcher regression checks.
 - Add bounded JPEG dimension checks and detect unmaterialized Git LFS assets.
 - Launch a temporary sample dashboard with `--demo`.

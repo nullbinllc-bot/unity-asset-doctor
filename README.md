@@ -4,6 +4,12 @@ Catch asset repository problems before opening Unity. A read-only command-line t
 
 Unity assets depend on `.meta` files to preserve identity. Losing one during a merge or copying assets with duplicate GUIDs can break scenes, prefabs and materials. This tool checks those relationships on a machine without Unity, a license, or graphics hardware.
 
+## Downloads
+
+Download the Windows ZIP or Linux tarball from [GitHub Releases](https://github.com/nullbinllc-bot/unity-asset-doctor/releases/latest). Extract the entire archive, then open `START-HERE.txt`. Both packages require Python 3.10 or newer; they do not bundle Python. A Python wheel is also available for environments that install Python packages.
+
+Each release includes `SHA256SUMS.txt` to check artifact integrity. These are checksums, not signed attestations.
+
 ## Local dashboard
 
 Linux and Windows are supported with **Python 3.10 or newer**. Download or clone the repository; there are no runtime packages to install. Run commands from the extracted repository directory.
