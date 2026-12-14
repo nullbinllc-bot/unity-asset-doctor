@@ -1,0 +1,17 @@
+name: Bug report
+description: Report a reproducible scanner problem
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and command
+      description: Include OS, Python version, tool revision and command. Remove sensitive paths.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Share a small synthetic example, expected result and actual result. Do not upload proprietary assets or credentials.
+    validations:
+      required: true

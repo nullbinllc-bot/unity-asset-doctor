@@ -4,6 +4,44 @@ Catch asset repository problems before opening Unity. A read-only command-line t
 
 Unity assets depend on `.meta` files to preserve identity. Losing one during a merge or copying assets with duplicate GUIDs can break scenes, prefabs and materials. This tool checks those relationships on a machine without Unity, a license, or graphics hardware.
 
+## Local dashboard
+
+```sh
+python -m unity_asset_doctor /path/to/UnityProject --ui
+```
+
+Open **http://127.0.0.1:8765** in your browser. The NullBin dashboard includes:
+
+- Scan summary, duration, errors and warnings.
+- Search by path, check or message; filter by severity, check and review status.
+- Sorted, paginated results and a detail panel with suggested next steps.
+- Mark findings reviewed and copy asset paths without modifying files.
+- JSON and Markdown downloads.
+- Baseline loading and configurable exclusions and texture thresholds.
+- The last five scans for comparison during the browser session.
+- Keyboard access, a search shortcut (`/`) and a responsive layout.
+
+The UI server binds to localhost and only scans the project selected at launch. It does not serve your asset files. Scan and review history live in browser memory and reset on reload. Scan configuration comes from the dashboard controls; CLI report options apply to command-line scans. Stop the server with Ctrl+C. Use `--port 8876` to choose another port.
+
+For a project on a remote server, forward the local port over SSH from your computer:
+
+```sh
+ssh -L 8765:127.0.0.1:8765 ubuntu@YOUR_SERVER
+```
+
+Then open the same localhost address on your computer. Keep the dashboard bound to localhost.
+
+Try a synthetic project with deliberate findings:
+
+```sh
+python examples/create_demo.py /tmp/asset-doctor-demo
+python -m unity_asset_doctor /tmp/asset-doctor-demo --ui
+```
+
+Choose a new directory; the demo generator refuses to overwrite existing files.
+
+![NullBin dashboard showing findings in the synthetic demo project](docs/dashboard.png)
+
 ## Run
 
 Requires Python 3.10 or newer. No runtime dependencies, account, network access, or Unity installation needed. From this repository:
@@ -30,6 +68,7 @@ The project must contain an `Assets` directory. Assets and checked-in Packages a
 | `large-texture` | Warning | PNG source dimension exceeds the threshold, default 2048 px |
 | `invalid-png-header` | Warning | PNG dimensions cannot be read from the header |
 | `unscanned-yaml` | Warning | Serialized file exceeds the 32 MiB parsing limit |
+| `merge-conflict` | Error | Unresolved conflict marker in a serialized asset or metadata |
 
 Exit code `0` means no findings at the selected failure level; `1` means findings met that level; `2` means invalid input or a scan failure. `--fail-on error` is the default; `warning` includes both levels; `never` produces reports without failing on findings. Scan failures still return `2`.
 
@@ -44,6 +83,35 @@ python -m unity_asset_doctor /path/to/project --reference-root /path/to/package-
 ```
 
 Repeat `--reference-root` for additional directories. Extra roots are also audited and their findings use absolute paths. The tool does not download packages or resolve the package manifest.
+
+Importer references inside `.meta` files are checked as well as references in serialized YAML assets. The metadata file's own top-level GUID declaration is excluded from reference checks.
+
+## Adopt in an existing project
+
+Start by saving a JSON baseline outside Assets, then fail CI only on new findings:
+
+```sh
+python -m unity_asset_doctor /path/to/project --format json --fail-on never > baseline.json
+python -m unity_asset_doctor /path/to/project --baseline baseline.json --fail-on warning
+```
+
+A baseline suppresses exact matches of path, line, rule, severity and message. It does not fix findings. Line movement or a changed diagnostic brings a finding back for review. Keep the baseline in version control and review changes; CI should consume it, not regenerate it automatically. Scan errors still fail even with a baseline. Counts in filtered reports describe the remaining findings.
+
+Exclude a known vendor subtree or matching asset paths:
+
+```sh
+python -m unity_asset_doctor /path/to/project --exclude Assets/Vendor --exclude 'Assets/Generated/*'
+```
+
+Exclusions are case-sensitive and use forward slashes. A literal prefix skips the path and its descendants; glob patterns use Python `fnmatch` semantics (`*` can match slashes). Excluded metadata cannot resolve references, so exclusions may create unresolved-reference warnings. Patterns for roots outside the project match their absolute paths.
+
+Generate a portable Markdown report for review or a CI job summary:
+
+```sh
+python -m unity_asset_doctor /path/to/project --format markdown --fail-on never > report.md
+```
+
+Paths and messages are escaped in Markdown tables. Reports can contain internal asset names; review before posting publicly.
 
 ## Add to a Unity repository's CI
 
@@ -64,9 +132,9 @@ The example requires this repository to be published at that address. Pin the to
 
 ## Limits and validation
 
-This is a static repository audit, not a Unity build validator. It does not validate fileIDs, missing components, binary serialized assets, importer references in metadata, dynamically loaded assets, or AssetDatabase behavior. Reference scanning examines files beginning with `%YAML`; source PNG dimensions come from IHDR headers and do not measure GPU memory or validate full image contents. Texture import settings may downsize source images. Hidden assets and symlinks are excluded. Text parsing is capped at 32 MiB per file; a scan holds one decoded text asset at a time.
+This is a static repository audit, not a Unity build validator. It does not validate fileIDs, missing components, binary serialized assets, dynamically loaded assets, or AssetDatabase behavior. Reference scanning examines metadata and files beginning with `%YAML` (including a UTF-8 byte order mark); source PNG dimensions come from IHDR headers and do not measure GPU memory or validate full image contents. Conflict checks cover serialized YAML and metadata, not scripts or arbitrary text. Texture import settings may downsize source images. Hidden assets and symlinks are excluded. Text parsing is capped at 32 MiB per file; a scan holds one decoded text asset at a time.
 
-Automated synthetic regression tests cover metadata integrity, reference resolution, PNG dimensions, exit codes and preservation of input bytes. Linux/Python 3.12 tests run locally; the CI matrix is configured for other platforms but has not run yet. Unity Editor and headset integration are **NOT VERIFIED**.
+Automated synthetic regression tests cover metadata integrity, importer and asset references, PNG dimensions, merge conflicts, baseline filtering, exclusions, report escaping, exit codes, the local HTTP API and preservation of input bytes. Browser integration tests cover the dashboard's main flows and narrow-screen layout. Linux/Python 3.12 tests run locally; the CI matrix is configured for other platforms. Unity Editor and headset integration are **NOT VERIFIED**.
 
 ## Development and ownership
 
