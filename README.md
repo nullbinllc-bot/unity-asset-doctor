@@ -6,6 +6,14 @@ Unity assets depend on `.meta` files to preserve identity. Losing one during a m
 
 ## Local dashboard
 
+Try it with sample assets first. This creates a temporary synthetic project and removes only that temporary project when the server stops:
+
+```sh
+python -m unity_asset_doctor --demo
+```
+
+Then scan your own Unity project:
+
 ```sh
 python -m unity_asset_doctor /path/to/UnityProject --ui
 ```
@@ -19,6 +27,8 @@ Open **http://127.0.0.1:8765** in your browser. The NullBin dashboard includes:
 - JSON and Markdown downloads.
 - Baseline loading and configurable exclusions and texture thresholds.
 - The last five scans for comparison during the browser session.
+- New/resolved finding counts and a "New since last scan" filter.
+- Reset all filters with one button.
 - Keyboard access, a search shortcut (`/`) and a responsive layout.
 
 The UI server binds to localhost and only scans the project selected at launch. It does not serve your asset files. Scan and review history live in browser memory and reset on reload. Scan configuration comes from the dashboard controls; CLI report options apply to command-line scans. Stop the server with Ctrl+C. Use `--port 8876` to choose another port.
@@ -65,8 +75,10 @@ The project must contain an `Assets` directory. Assets and checked-in Packages a
 | `invalid-meta` | Error | Missing, malformed, multiple or reserved top-level GUID |
 | `duplicate-guid` | Error | Multiple metadata files declare the same GUID |
 | `unresolved-guid` | Warning | Serialized YAML reference has no owner in scanned roots |
-| `large-texture` | Warning | PNG source dimension exceeds the threshold, default 2048 px |
+| `large-texture` | Warning | PNG/JPEG source dimension exceeds the threshold, default 2048 px |
 | `invalid-png-header` | Warning | PNG dimensions cannot be read from the header |
+| `unreadable-jpeg-header` | Warning | JPEG dimensions are unavailable within the 1 MiB parsing limit |
+| `lfs-pointer` | Error | A Git LFS pointer is present instead of a downloaded asset |
 | `unscanned-yaml` | Warning | Serialized file exceeds the 32 MiB parsing limit |
 | `merge-conflict` | Error | Unresolved conflict marker in a serialized asset or metadata |
 
@@ -113,6 +125,12 @@ python -m unity_asset_doctor /path/to/project --format markdown --fail-on never 
 
 Paths and messages are escaped in Markdown tables. Reports can contain internal asset names; review before posting publicly.
 
+## Review changes between scans
+
+The dashboard compares each completed scan with the preceding scan in this browser session. Select **New since last scan** to focus on added findings. A finding matches by path, line, check, severity and message; moving lines can therefore count as a change. The comparison also counts resolved findings. Changing scan settings or exclusions can change those counts, so compare results with the same scope when evaluating a fix.
+
+Git LFS pointers are reported as errors because they contain an object's identity instead of the usable asset contents. The tool recognizes v1 pointers with a SHA-256 object ID and size; it does not download objects. Review your repository's LFS configuration and use your normal LFS checkout workflow before rescanning. See the [Git LFS pointer specification](https://github.com/git-lfs/git-lfs/blob/main/docs/spec.md).
+
 ## Add to a Unity repository's CI
 
 Place the tool checkout outside your Unity project's Assets folder. For example, after checking out your Unity project in GitHub Actions:
@@ -132,9 +150,9 @@ The example requires this repository to be published at that address. Pin the to
 
 ## Limits and validation
 
-This is a static repository audit, not a Unity build validator. It does not validate fileIDs, missing components, binary serialized assets, dynamically loaded assets, or AssetDatabase behavior. Reference scanning examines metadata and files beginning with `%YAML` (including a UTF-8 byte order mark); source PNG dimensions come from IHDR headers and do not measure GPU memory or validate full image contents. Conflict checks cover serialized YAML and metadata, not scripts or arbitrary text. Texture import settings may downsize source images. Hidden assets and symlinks are excluded. Text parsing is capped at 32 MiB per file; a scan holds one decoded text asset at a time.
+This is a static repository audit, not a Unity build validator. It does not validate fileIDs, missing components, binary serialized assets, dynamically loaded assets, or AssetDatabase behavior. Reference scanning examines metadata and files beginning with `%YAML` (including a UTF-8 byte order mark). Source PNG dimensions come from IHDR headers and JPEG dimensions from SOF headers within the first 1 MiB. These checks do not decode images, measure GPU memory or validate full image contents. Unusual JPEGs with deferred height or very large metadata may produce an unreadable-header warning. Conflict checks cover serialized YAML and metadata, not scripts or arbitrary text. Texture import settings may downsize source images. Hidden assets and symlinks are excluded. Text parsing is capped at 32 MiB per file; a scan holds one decoded text asset at a time.
 
-Automated synthetic regression tests cover metadata integrity, importer and asset references, PNG dimensions, merge conflicts, baseline filtering, exclusions, report escaping, exit codes, the local HTTP API and preservation of input bytes. Browser integration tests cover the dashboard's main flows and narrow-screen layout. Linux/Python 3.12 tests run locally; the CI matrix is configured for other platforms. Unity Editor and headset integration are **NOT VERIFIED**.
+Automated synthetic regression tests cover metadata integrity, importer and asset references, PNG/JPEG dimensions, LFS pointers, merge conflicts, baseline filtering, exclusions, report escaping, exit codes, demo startup, the local HTTP API and preservation of input bytes. Browser integration tests cover the dashboard's main flows, scan comparisons and narrow-screen layout. Linux/Python 3.12 tests run locally; the CI matrix is configured for other platforms. Unity Editor and headset integration are **NOT VERIFIED**.
 
 ## Development and ownership
 

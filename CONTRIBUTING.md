@@ -16,4 +16,4 @@ The browser script covers scanning, filtering, reviewing, downloads, baselines, 
 
 Dashboard code must render asset names as text, preserve keyboard access, and never expose arbitrary project files. Keep the API bound to loopback and verify its origin and request checks when changing routes.
 
-Useful next contributions include JPEG dimension checks, SARIF output and real-world examples from public Unity sample projects. Discuss large features in an issue first. Contributions are under the repository's MIT license.
+Useful next contributions include SARIF output, texture importer setting analysis and real-world examples from public Unity sample projects. Discuss large features in an issue first. Contributions are under the repository's MIT license.

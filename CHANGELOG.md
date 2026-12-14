@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add bounded JPEG dimension checks and detect unmaterialized Git LFS assets.
+- Launch a temporary sample dashboard with `--demo`.
+- Compare consecutive scans, filter new findings and reset filters with one button.
 - Add a local NullBin dashboard with filters, review tracking, detail guidance, report downloads, baseline loading and session scan history.
 - Add a localhost-only API scoped to the selected project, with request validation and origin checks.
 - Add synthetic demo generation, browser integration checks and HTTP API tests.
