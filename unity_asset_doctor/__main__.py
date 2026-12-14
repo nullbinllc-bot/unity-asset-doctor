@@ -16,17 +16,26 @@ def main(argv=None):
     parser.add_argument("--exclude", action="append", default=[], help="Skip a path prefix or glob (repeatable; relative to project)")
     parser.add_argument("--baseline", type=Path, help="Suppress exact findings from an earlier JSON report")
     parser.add_argument("--ui", action="store_true", help="Open a local dashboard server for this project")
+    parser.add_argument("--demo", action="store_true", help="Try the dashboard with a temporary sample project")
     parser.add_argument("--port", type=int, default=8765, help="Dashboard port (default: 8765)")
     parser.add_argument("--reference-root", type=Path, action="append", default=[], help="Additional package asset directory (repeatable)")
     parser.add_argument("--fail-on", choices=["error", "warning", "never"], default="error")
-    parser.add_argument("--max-texture-size", type=int, default=2048, help="Warn above this PNG source dimension (default: 2048)")
+    parser.add_argument("--max-texture-size", type=int, default=2048, help="Warn above this PNG/JPEG source dimension (default: 2048)")
     args = parser.parse_args(argv)
     try:
-        if args.ui:
+        if args.ui or args.demo:
             from .server import serve
             if not 0 <= args.port <= 65535:
                 raise ValueError("Port must be between 0 and 65535")
-            serve(args.project, args.port)
+            if args.demo:
+                from tempfile import TemporaryDirectory
+                from .demo import create_demo
+                with TemporaryDirectory(prefix="asset-doctor-demo-") as directory:
+                    project = Path(directory) / "DemoProject"
+                    create_demo(project)
+                    serve(project, args.port)
+            else:
+                serve(args.project, args.port)
             return 0
         report = scan(args.project, extra_roots=args.reference_root, max_texture_size=args.max_texture_size, excludes=args.exclude)
         if args.baseline:

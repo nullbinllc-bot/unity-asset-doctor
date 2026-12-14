@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const state = {config:null, report:null, history:[], reviewed:new Set(), baseline:new Set(), baselineName:"", page:0, selected:null, scanning:false};
+const state = {config:null, report:null, previous:null, history:[], reviewed:new Set(), baseline:new Set(), baselineName:"", page:0, selected:null, scanning:false};
 const pageSize = 50;
 const key = f => JSON.stringify([f.path, f.line, f.rule, f.severity, f.message]);
 const help = {
@@ -12,6 +12,8 @@ const help = {
   "merge-conflict":"Open this file in your merge tool, resolve both sides, and remove the conflict markers. Verify the result in Unity.",
   "large-texture":"Review the texture's target platform import settings in Unity. Set an appropriate maximum size and compression for its actual use.",
   "invalid-png-header":"Verify that this file is a valid PNG and not a Git LFS pointer or incomplete checkout. Restore or re-export it if needed.",
+  "unreadable-jpeg-header":"Check whether the image opens correctly and has a standard JPEG header. This reader stops after 1 MiB of metadata and does not decode image data.",
+  "lfs-pointer":"Download the real objects using Git LFS, for example with git lfs pull after reviewing your repository's LFS configuration. Then rescan before importing or building.",
   "unscanned-yaml":"This asset exceeds the scanner's 32 MiB parsing limit. Review it in Unity and your merge tool; its references have not been checked."
 };
 function el(tag, className, text) { const node=document.createElement(tag); if(className)node.className=className; if(text!==undefined)node.textContent=text; return node; }
@@ -26,7 +28,7 @@ function showView(name) {
 }
 function filtered() {
   const search=$("search").value.toLowerCase().trim(), severity=$("severity").value, rule=$("rule").value, review=$("review-filter").value;
-  const findings=activeFindings().filter(f=>(severity==="all"||f.severity===severity)&&(rule==="all"||f.rule===rule)&&(!search||[f.path,f.rule,f.message].join(" ").toLowerCase().includes(search))&&(review==="all"||(review==="reviewed")===state.reviewed.has(key(f))));
+  const findings=activeFindings().filter(f=>(severity==="all"||f.severity===severity)&&(rule==="all"||f.rule===rule)&&(!search||[f.path,f.rule,f.message].join(" ").toLowerCase().includes(search))&&(review==="all"||(review==="new"?state.previous&&!state.previous.has(key(f)):(review==="reviewed")===state.reviewed.has(key(f)))));
   const sort=$("sort").value;
   return findings.sort((a,b)=> (sort==="severity"?a.severity.localeCompare(b.severity):sort==="rule"?a.rule.localeCompare(b.rule):0)||a.path.localeCompare(b.path)||a.line-b.line);
 }
@@ -45,7 +47,11 @@ function render() {
   $("review-count").textContent=state.report?findings.filter(f=>state.reviewed.has(key(f))).length.toLocaleString():"—";
   $("scan-time").textContent=state.scanning?"Scan in progress…":state.report?`Last scan took ${state.report.seconds??0}s`:"No scan yet";
   $("finding-total").textContent=findings.length.toLocaleString();
-  $("results-caption").textContent=state.report?`${rows.length.toLocaleString()} matching findings${state.baselineName?`; ${(state.report.findings.length-findings.length).toLocaleString()} hidden by baseline`:""}. Select a row to review.`:"Start a scan to inspect your workspace.";
+  const current=new Set((state.report?.findings||[]).map(key));
+  const comparison=state.previous?` ${findings.filter(f=>!state.previous.has(key(f))).length} new / ${[...state.previous].filter(k=>!current.has(k)).length} resolved since preceding scan.`:"";
+  $("results-caption").textContent=state.report?`${rows.length.toLocaleString()} matching findings${state.baselineName?`; ${(state.report.findings.length-findings.length).toLocaleString()} hidden by baseline`:""}.${comparison} Select a row to review.`:"Start a scan to inspect your workspace.";
+  $("review-filter").querySelector('[value="new"]').disabled=!state.previous;
+  $("reset-filters").hidden=!$("search").value&&$("severity").value==="all"&&$("rule").value==="all"&&$("review-filter").value==="all"&&$("sort").value==="severity";
   $("export-json").disabled=$("export-md").disabled=!state.report;
   $("baseline-label").textContent=state.baselineName?`Baseline: ${state.baselineName}`:"No baseline loaded";
   $("baseline-settings-label").textContent=state.baselineName?`${state.baselineName} loaded. ${state.baseline.size} known findings.`:"No baseline loaded.";
@@ -83,8 +89,9 @@ async function scanProject() {
   try{
     const response=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json","X-Asset-Doctor-Token":state.config.token},body:JSON.stringify({maxTextureSize:threshold,excludes:$("excludes").value.split("\n").map(s=>s.trim()).filter(Boolean)})});
     const data=await response.json();if(!response.ok)throw new Error(data.error||"Scan failed");
+    state.previous=state.history.length?new Set(state.history[0].report.findings.map(key)):null;
     state.report=data;state.page=0;state.selected=null;$("inspector").hidden=true;
-    state.history.unshift({report:data,time:new Date()});state.history=state.history.slice(0,5);renderHistory();refreshRules();showView("workspace");
+    state.history.unshift({report:data,time:new Date(),previous:state.previous});state.history=state.history.slice(0,5);renderHistory();refreshRules();showView("workspace");
     toast(`Checked ${data.files.toLocaleString()} files in ${data.seconds}s`);
   }catch(e){error(e.message+". Check the project or restart the local server, then retry.");}
   finally{state.scanning=false;$("scan-button").disabled=false;$("scan-label").textContent="Scan project";render();}
@@ -92,7 +99,7 @@ async function scanProject() {
 function renderHistory(){
   $("history-count").textContent=state.history.length;$("history-list").replaceChildren();
   if(!state.history.length)$("history-list").append(el("p","", "No scans yet. Run a scan from the workspace to start a history."));
-  state.history.forEach((entry,i)=>{const button=el("button","history-row");const title=el("span","",entry.time.toLocaleTimeString());title.append(el("small","",`${entry.report.files.toLocaleString()} files checked in ${entry.report.seconds}s`));const errors=entry.report.findings.filter(f=>f.severity==="error").length;button.append(title,el("span","",`${errors} errors / ${entry.report.findings.length-errors} warnings${i===0?" / Latest":""}`));button.onclick=()=>{state.report=entry.report;state.page=0;state.selected=null;$("inspector").hidden=true;refreshRules();render();showView("workspace");};$("history-list").append(button);});
+  state.history.forEach((entry,i)=>{const button=el("button","history-row");const title=el("span","",entry.time.toLocaleTimeString());title.append(el("small","",`${entry.report.files.toLocaleString()} files checked in ${entry.report.seconds}s`));const errors=entry.report.findings.filter(f=>f.severity==="error").length;button.append(title,el("span","",`${errors} errors / ${entry.report.findings.length-errors} warnings${i===0?" / Latest":""}`));button.onclick=()=>{state.report=entry.report;state.previous=entry.previous;state.page=0;state.selected=null;$("inspector").hidden=true;if(!state.previous&&$("review-filter").value==="new")$("review-filter").value="all";refreshRules();render();showView("workspace");};$("history-list").append(button);});
 }
 function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const anchor=el("a");anchor.href=url;anchor.download=name;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function markdownCell(value){return String(value).replaceAll("\\","\\\\").replaceAll("[","\\[").replaceAll("]","\\]").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("|","&#124;").replaceAll("`","&#96;").replaceAll(/[\r\n]/g," ");}
@@ -104,6 +111,7 @@ $("save-settings").onclick=()=>{const size=Number($("texture-size").value);if(!N
 $("scan-button").onclick=$("empty-scan").onclick=scanProject;
 document.querySelectorAll("[data-view]").forEach(button=>button.onclick=()=>{showView(button.dataset.view);if(button.dataset.view==="history")renderHistory();});
 for(const id of ["search","severity","rule","review-filter","sort"])$(id).addEventListener(id==="search"?"input":"change",()=>{state.page=0;render();});
+$("reset-filters").onclick=()=>{$("search").value="";$("severity").value=$("rule").value=$("review-filter").value="all";$("sort").value="severity";state.page=0;render();};
 $("previous").onclick=()=>{state.page--;render();};$("next").onclick=()=>{state.page++;render();};
 $("close-detail").onclick=()=>{state.selected=null;$("inspector").hidden=true;render();};
 $("review-button").onclick=()=>{if(!state.selected)return;const k=key(state.selected);if(state.reviewed.has(k))state.reviewed.delete(k);else state.reviewed.add(k);selectFinding(state.selected);};
