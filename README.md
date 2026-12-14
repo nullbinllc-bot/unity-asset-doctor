@@ -6,6 +6,24 @@ Unity assets depend on `.meta` files to preserve identity. Losing one during a m
 
 ## Local dashboard
 
+Linux and Windows are supported with **Python 3.10 or newer**. Download or clone the repository; there are no runtime packages to install. Run commands from the extracted repository directory.
+
+**Linux:**
+
+```sh
+bash launch.sh
+bash launch.sh "/home/you/Unity Projects/MyGame"
+```
+
+**Windows:** double-click `launch.cmd` for the demo, or drag a Unity project folder onto it to launch the dashboard for that project. From Command Prompt:
+
+```bat
+launch.cmd
+launch.cmd "C:\Unity Projects\MyGame"
+```
+
+If Python is not found on Windows, install Python 3.10 or newer with its PATH option enabled, reopen the terminal, then retry. The launcher tries `py -3`, then `python`. On Linux it tries `python3`, then `python`. Both launchers print the local browser address and reject unsupported Python versions. Press Ctrl+C in the launcher terminal to stop.
+
 Try it with sample assets first. This creates a temporary synthetic project and removes only that temporary project when the server stops:
 
 ```sh
@@ -152,7 +170,7 @@ The example requires this repository to be published at that address. Pin the to
 
 This is a static repository audit, not a Unity build validator. It does not validate fileIDs, missing components, binary serialized assets, dynamically loaded assets, or AssetDatabase behavior. Reference scanning examines metadata and files beginning with `%YAML` (including a UTF-8 byte order mark). Source PNG dimensions come from IHDR headers and JPEG dimensions from SOF headers within the first 1 MiB. These checks do not decode images, measure GPU memory or validate full image contents. Unusual JPEGs with deferred height or very large metadata may produce an unreadable-header warning. Conflict checks cover serialized YAML and metadata, not scripts or arbitrary text. Texture import settings may downsize source images. Hidden assets and symlinks are excluded. Text parsing is capped at 32 MiB per file; a scan holds one decoded text asset at a time.
 
-Automated synthetic regression tests cover metadata integrity, importer and asset references, PNG/JPEG dimensions, LFS pointers, merge conflicts, baseline filtering, exclusions, report escaping, exit codes, demo startup, the local HTTP API and preservation of input bytes. Browser integration tests cover the dashboard's main flows, scan comparisons and narrow-screen layout. Linux/Python 3.12 tests run locally; the CI matrix is configured for other platforms. Unity Editor and headset integration are **NOT VERIFIED**.
+Automated synthetic regression tests cover metadata integrity, importer and asset references, PNG/JPEG dimensions, LFS pointers, merge conflicts, baseline filtering, exclusions, report escaping, exit codes, demo startup, platform launchers, the local HTTP API and preservation of input bytes. Browser integration tests cover the dashboard's main flows, scan comparisons and narrow-screen layout. Linux/Python 3.12 tests run locally; CI runs the suite on Linux and Windows with Python 3.10, 3.12 and 3.13. Windows launcher and API execution remain **NOT VERIFIED** until that revision's Windows CI job completes. Unity Editor and headset integration are **NOT VERIFIED**.
 
 ## Development and ownership
 
