@@ -18,7 +18,7 @@ B = "b" * 32
 
 class ScannerTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="asset-doctor-", dir="/tmp")
+        self.temp = tempfile.TemporaryDirectory(prefix="asset-doctor-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "Assets").mkdir()
@@ -91,11 +91,19 @@ class ScannerTests(unittest.TestCase):
         self.write("Packages/packages-lock.json", "{}")
         self.assertEqual(scan(self.root).findings, [])
 
+    def test_embedded_package_root_does_not_need_meta(self):
+        self.write("Packages/com.example.tools/package.json", "{}")
+        self.write("Packages/com.example.tools/tool.cs", "", A)
+        self.assertEqual(scan(self.root).findings, [])
+
     def test_hidden_and_symlinked_files_skipped(self):
         self.write("Assets/.hidden")
         self.write("Outside/secret")
-        (self.root / "Assets/link").symlink_to(self.root / "Outside", target_is_directory=True)
-        (self.root / "Assets/filelink").symlink_to(self.root / "Outside/secret")
+        try:
+            (self.root / "Assets/link").symlink_to(self.root / "Outside", target_is_directory=True)
+            (self.root / "Assets/filelink").symlink_to(self.root / "Outside/secret")
+        except OSError:
+            self.skipTest("Symlink creation is unavailable for this user")
         self.assertEqual(scan(self.root).files, 0)
 
     def test_read_only_and_deterministic(self):

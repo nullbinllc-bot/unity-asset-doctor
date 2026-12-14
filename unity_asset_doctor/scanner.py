@@ -101,6 +101,8 @@ def scan(project: Path, *, extra_roots=(), max_texture_size=2048) -> Report:
         # Package manifests and lockfiles do not have Unity metadata.
         if path.suffix == ".meta" or path.name in {"manifest.json", "packages-lock.json", "package.json"}:
             continue
+        if path.parent == project / "Packages" and path.is_dir() and (path / "package.json").is_file():
+            continue
         if Path(str(path) + ".meta") not in entries:
             add(path, "missing-meta", "Asset or folder has no .meta file")
 
